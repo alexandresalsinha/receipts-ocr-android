@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.receiptsocr.data.DataRepository
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.remote.GeminiClient
+import com.example.receiptsocr.util.PdfReceiptRenderer
 import com.example.receiptsocr.util.ReceiptImageGlue
 import com.example.receiptsocr.util.normalizeReceiptDate
 import kotlinx.serialization.encodeToString
@@ -132,19 +133,38 @@ class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
         }
     }
 
-    fun processImageUri(context: Context, uri: Uri) {
+    /**
+     * Imports a receipt picked from the device: either an image or a PDF. PDFs are rendered to a
+     * single tall JPEG first, so both kinds flow through the same extraction pipeline.
+     */
+    fun processImportedUri(context: Context, uri: Uri) {
         isProcessing.value = true
         ocrError.value = null
 
         viewModelScope.launch {
-            // Read the image bytes and copy it to app local storage so it can be displayed later.
-            val imageBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (imageBytes == null || imageBytes.isEmpty()) {
-                ocrError.value = "Failed to load the selected image. Please try again."
+            // Read the file bytes; the resulting JPEG is copied to app storage for display later.
+            val fileBytes = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+            if (fileBytes == null || fileBytes.isEmpty()) {
+                ocrError.value = "Failed to load the selected file. Please try again."
                 isProcessing.value = false
                 return@launch
             }
-            processImageBytes(context, imageBytes)
+
+            if (PdfReceiptRenderer.isPdf(fileBytes)) {
+                try {
+                    val imageBytes = withContext(Dispatchers.IO) {
+                        PdfReceiptRenderer.renderToJpeg(context, fileBytes)
+                    }
+                    processImageBytes(context, imageBytes)
+                } catch (e: Exception) {
+                    ocrError.value = "Could not read the selected PDF: ${e.localizedMessage ?: "Unknown error"}"
+                    isProcessing.value = false
+                }
+            } else {
+                processImageBytes(context, fileBytes)
+            }
         }
     }
 

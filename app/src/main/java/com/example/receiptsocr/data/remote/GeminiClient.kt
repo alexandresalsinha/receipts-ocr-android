@@ -113,7 +113,7 @@ object GeminiClient {
 
     private fun buildRequestBody(base64Image: String): String {
         val prompt = buildString {
-            append("You are reading a photo of a shopping receipt. Extract the following and ")
+            append("You are reading an image of a shopping receipt (a photo, scan, or rendered PDF invoice). Extract the following and ")
             append("respond with ONLY a single JSON object (no markdown, no explanation) with exactly these keys:\n")
             append("- \"merchantName\": the store or business name (string, or null if unreadable)\n")
             append("- \"totalAmount\": the final total amount paid as a plain number without a currency symbol, or null\n")

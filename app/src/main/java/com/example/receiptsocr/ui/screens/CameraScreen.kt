@@ -129,11 +129,11 @@ fun CameraScreen(
         }
     }
 
-    // Gallery Picker Launcher
-    val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+    // Import Picker Launcher — accepts receipt images and PDFs
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        uri?.let { viewModel.processImageUri(context, it) }
+        uri?.let { viewModel.processImportedUri(context, it) }
     }
 
     // Ordered close-up segments captured so far in this scroll-and-tap session.
@@ -377,15 +377,15 @@ fun CameraScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Gallery Button
+                    // Import Button — pick a receipt image or PDF from the device
                     OutlinedButton(
-                        onClick = { galleryLauncher.launch("image/*") },
+                        onClick = { importLauncher.launch(arrayOf("image/*", "application/pdf")) },
                         border = BorderStroke(1.dp, Color.White),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text("Gallery", fontSize = 12.sp)
+                        Text("Import", fontSize = 12.sp)
                     }
 
                     // Shutter Button — captures one close-up segment and adds it to the session
