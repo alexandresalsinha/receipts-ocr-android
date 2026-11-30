@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.receiptsocr.data.DataRepository
 import com.example.receiptsocr.data.model.ReceiptEntity
+import com.example.receiptsocr.data.model.ReceiptItem
 import com.example.receiptsocr.data.remote.GeminiClient
 import com.example.receiptsocr.util.PdfReceiptRenderer
 import com.example.receiptsocr.util.ReceiptImageGlue
@@ -29,6 +30,8 @@ import java.util.Locale
 import java.util.UUID
 
 class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
+
+    private val itemsJsonCodec = Json { ignoreUnknownKeys = true }
 
     val searchQuery = MutableStateFlow("")
     val selectedCategoryFilter = MutableStateFlow<String?>(null)
@@ -88,7 +91,7 @@ class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
             date = todayFormatted(),
             totalAmount = null,
             category = "Miscellaneous",
-            itemsJson = Json.encodeToString(emptyList<com.example.receiptsocr.data.model.ReceiptItem>()),
+            itemsJson = Json.encodeToString(emptyList<ReceiptItem>()),
             rawText = "",
             imagePath = null,
             timestamp = System.currentTimeMillis()
@@ -109,6 +112,28 @@ class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
 
     fun updateActiveReceiptCategory(category: String) {
         activeReceipt.value = activeReceipt.value?.copy(category = category)
+    }
+
+    fun addActiveReceiptItem(item: ReceiptItem) {
+        activeReceipt.value = activeReceipt.value?.let { receipt ->
+            receipt.copy(itemsJson = Json.encodeToString(decodeItems(receipt.itemsJson) + item))
+        }
+    }
+
+    fun removeActiveReceiptItem(index: Int) {
+        activeReceipt.value = activeReceipt.value?.let { receipt ->
+            val items = decodeItems(receipt.itemsJson)
+            if (index !in items.indices) return@let receipt
+            receipt.copy(itemsJson = Json.encodeToString(items.filterIndexed { i, _ -> i != index }))
+        }
+    }
+
+    private fun decodeItems(itemsJson: String): List<ReceiptItem> {
+        return try {
+            itemsJsonCodec.decodeFromString(itemsJson)
+        } catch (e: Exception) {
+            emptyList()
+        }
     }
 
     fun saveActiveReceipt() {

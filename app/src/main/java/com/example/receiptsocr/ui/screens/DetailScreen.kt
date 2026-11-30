@@ -26,15 +26,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,6 +54,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -68,6 +73,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,6 +105,7 @@ fun DetailScreen(
     val receipt = activeReceipt!!
     var rawTextExpanded by remember { mutableStateOf(false) }
     var showImageViewer by remember { mutableStateOf(false) }
+    var showAddProductDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     val receiptImageFile = receipt.imagePath
@@ -269,23 +276,32 @@ fun DetailScreen(
                 }
             }
 
-            // Detected Products
-            if (items.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Products", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(
-                        "${items.size} item${if (items.size == 1) "" else "s"}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            // Products (detected by the model, plus any added manually)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Products", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (items.isNotEmpty()) {
+                        Text(
+                            "${items.size} item${if (items.size == 1) "" else "s"}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { showAddProductDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add", fontSize = 13.sp)
+                    }
                 }
+            }
 
+            if (items.isNotEmpty()) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -294,11 +310,11 @@ fun DetailScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                 ) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        items.forEach { item ->
+                        items.forEachIndexed { index, item ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -318,10 +334,25 @@ fun DetailScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
+                                IconButton(onClick = { viewModel.removeActiveReceiptItem(index) }) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Remove ${item.name}",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            } else {
+                Text(
+                    "No products yet. Tap Add to insert one.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 24.dp)
+                )
             }
 
             // Collapsible Raw Text Card
@@ -417,6 +448,76 @@ fun DetailScreen(
             onDismiss = { showImageViewer = false }
         )
     }
+
+    if (showAddProductDialog) {
+        AddProductDialog(
+            currency = receipt.currency,
+            onAdd = { item ->
+                viewModel.addActiveReceiptItem(item)
+                showAddProductDialog = false
+            },
+            onDismiss = { showAddProductDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun AddProductDialog(
+    currency: String,
+    onAdd: (ReceiptItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var priceStr by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Product", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Product Name") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = priceStr,
+                    onValueChange = { newValue ->
+                        if (newValue.isEmpty() || newValue.matches(Regex("^\\d*[.,]?\\d{0,2}$"))) {
+                            priceStr = newValue
+                        }
+                    },
+                    label = { Text("Price ($currency)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val price = priceStr.replace(',', '.').toDoubleOrNull() ?: 0.0
+                    onAdd(ReceiptItem(name = name.trim(), price = price))
+                },
+                enabled = name.isNotBlank(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 /**
