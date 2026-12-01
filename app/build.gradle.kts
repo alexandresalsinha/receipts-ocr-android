@@ -109,6 +109,10 @@ dependencies {
   // Coil Image Loading
   implementation(libs.coil.compose)
 
+  // Google Identity (OAuth authorization for Drive backup)
+  implementation(libs.play.services.auth)
+  implementation(libs.kotlinx.coroutines.play.services)
+
   // JSON Serialization
   implementation(libs.kotlinx.serialization.json)
 

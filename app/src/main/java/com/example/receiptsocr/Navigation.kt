@@ -8,6 +8,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.example.receiptsocr.data.DefaultDataRepository
+import com.example.receiptsocr.data.backup.DriveBackupManager
 import com.example.receiptsocr.data.db.ReceiptDatabase
 import com.example.receiptsocr.ui.screens.CalendarScreen
 import com.example.receiptsocr.ui.screens.CameraScreen
@@ -23,8 +24,9 @@ fun MainNavigation() {
     // Initialize Database, Repository and ViewModel
     val database = remember { ReceiptDatabase.getDatabase(context.applicationContext) }
     val repository = remember { DefaultDataRepository(database.receiptDao()) }
+    val driveBackup = remember { DriveBackupManager(context.applicationContext) }
     val receiptViewModel: ReceiptViewModel = viewModel(
-        factory = ReceiptViewModelFactory(repository)
+        factory = ReceiptViewModelFactory(repository, driveBackup)
     )
 
     // Set Dashboard as root screen

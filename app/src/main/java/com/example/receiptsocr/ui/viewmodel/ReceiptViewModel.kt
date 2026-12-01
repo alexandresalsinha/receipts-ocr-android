@@ -1,11 +1,14 @@
 package com.example.receiptsocr.ui.viewmodel
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.receiptsocr.data.DataRepository
+import com.example.receiptsocr.data.backup.DriveBackupManager
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
 import com.example.receiptsocr.data.remote.GeminiClient
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,7 +33,13 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
+/** Connection/sync state of the Google Drive backup, shown as a cloud icon on the dashboard. */
+enum class DriveBackupState { Disconnected, Idle, Syncing, Error }
+
+class ReceiptViewModel(
+    private val repository: DataRepository,
+    private val driveBackup: DriveBackupManager? = null
+) : ViewModel() {
 
     private val itemsJsonCodec = Json { ignoreUnknownKeys = true }
 
@@ -141,6 +151,7 @@ class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
             viewModelScope.launch {
                 repository.insertReceipt(receipt)
                 activeReceipt.value = null
+                backupAllReceiptsToDrive()
             }
         }
     }
@@ -155,6 +166,79 @@ class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
                 }
             }
             repository.deleteReceipt(receipt)
+            backupAllReceiptsToDrive()
+        }
+    }
+
+    // ---- Google Drive backup ------------------------------------------------------------------
+
+    val driveBackupState = MutableStateFlow(
+        if (driveBackup?.isEnabled == true) DriveBackupState.Idle else DriveBackupState.Disconnected
+    )
+
+    /** When non-null, the UI must launch this intent so the user can approve Drive access. */
+    val driveConsentIntent = MutableStateFlow<PendingIntent?>(null)
+
+    val driveBackupError = MutableStateFlow<String?>(null)
+
+    /** Starts connecting Google Drive; may emit a consent intent the UI has to launch. */
+    fun connectDriveBackup() {
+        val manager = driveBackup ?: return
+        viewModelScope.launch {
+            try {
+                when (val outcome = manager.requestAuthorization()) {
+                    is DriveBackupManager.AuthOutcome.Authorized -> {
+                        driveBackupState.value = DriveBackupState.Idle
+                        backupAllReceiptsToDrive()
+                    }
+                    is DriveBackupManager.AuthOutcome.ConsentRequired -> {
+                        driveConsentIntent.value = outcome.pendingIntent
+                    }
+                }
+            } catch (e: Exception) {
+                driveBackupState.value = DriveBackupState.Error
+                driveBackupError.value =
+                    "Could not connect to Google Drive: ${e.localizedMessage ?: "Unknown error"}"
+            }
+        }
+    }
+
+    /** Called with the activity result of the consent intent emitted by [connectDriveBackup]. */
+    fun onDriveConsentResult(data: Intent?) {
+        driveConsentIntent.value = null
+        val manager = driveBackup ?: return
+        val token = manager.handleConsentResult(data)
+        if (token != null) {
+            driveBackupState.value = DriveBackupState.Idle
+            backupAllReceiptsToDrive()
+        } else {
+            driveBackupState.value = DriveBackupState.Disconnected
+        }
+    }
+
+    fun disconnectDriveBackup() {
+        driveBackup?.disconnect()
+        driveBackupState.value = DriveBackupState.Disconnected
+    }
+
+    fun clearDriveBackupError() {
+        driveBackupError.value = null
+    }
+
+    /** Uploads the current full receipt list to Drive. Safe to call anytime; no-op when disconnected. */
+    fun backupAllReceiptsToDrive() {
+        val manager = driveBackup ?: return
+        if (!manager.isEnabled) return
+        viewModelScope.launch {
+            driveBackupState.value = DriveBackupState.Syncing
+            try {
+                manager.backup(repository.receipts.first())
+                driveBackupState.value = DriveBackupState.Idle
+            } catch (e: Exception) {
+                driveBackupState.value = DriveBackupState.Error
+                driveBackupError.value =
+                    "Google Drive backup failed: ${e.localizedMessage ?: "Unknown error"}"
+            }
         }
     }
 
@@ -262,11 +346,14 @@ class ReceiptViewModel(private val repository: DataRepository) : ViewModel() {
     }
 }
 
-class ReceiptViewModelFactory(private val repository: DataRepository) : ViewModelProvider.Factory {
+class ReceiptViewModelFactory(
+    private val repository: DataRepository,
+    private val driveBackup: DriveBackupManager? = null
+) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ReceiptViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return ReceiptViewModel(repository) as T
+            return ReceiptViewModel(repository, driveBackup) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

@@ -1,5 +1,8 @@
 package com.example.receiptsocr.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -30,8 +33,10 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -44,7 +49,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,12 +65,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.receiptsocr.R
 import com.example.receiptsocr.data.model.ReceiptEntity
+import com.example.receiptsocr.ui.viewmodel.DriveBackupState
 import com.example.receiptsocr.ui.viewmodel.ReceiptViewModel
 import com.example.receiptsocr.util.normalizeReceiptDate
 import java.text.DecimalFormat
@@ -101,6 +111,22 @@ fun DashboardScreen(
     val receipts by viewModel.receipts.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedCategory by viewModel.selectedCategoryFilter.collectAsState()
+
+    // Google Drive backup: launch the OAuth consent screen when the ViewModel asks for it.
+    val driveBackupState by viewModel.driveBackupState.collectAsState()
+    val driveConsentIntent by viewModel.driveConsentIntent.collectAsState()
+    val driveBackupError by viewModel.driveBackupError.collectAsState()
+    var showDriveMenu by remember { mutableStateOf(false) }
+    val driveConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onDriveConsentResult(result.data)
+    }
+    LaunchedEffect(driveConsentIntent) {
+        driveConsentIntent?.let { pendingIntent ->
+            driveConsentLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+        }
+    }
 
     // When a month is tapped in the Monthly Totals row, the receipt list is limited to it.
     var selectedMonth by remember { mutableStateOf<String?>(null) }
@@ -156,6 +182,44 @@ fun DashboardScreen(
         breakdown
     }
 
+    if (showDriveMenu) {
+        AlertDialog(
+            onDismissRequest = { showDriveMenu = false },
+            title = { Text("Google Drive backup") },
+            text = {
+                Text(
+                    if (driveBackupState == DriveBackupState.Error)
+                        "The last backup failed. You can retry now or disconnect."
+                    else
+                        "Receipts are backed up to \"Receipts backups/receipts_backup.json\" in your Drive each time a receipt is saved."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDriveMenu = false
+                    viewModel.backupAllReceiptsToDrive()
+                }) { Text("Back up now") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showDriveMenu = false
+                    viewModel.disconnectDriveBackup()
+                }) { Text("Disconnect") }
+            }
+        )
+    }
+
+    driveBackupError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { viewModel.clearDriveBackupError() },
+            title = { Text("Google Drive") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.clearDriveBackupError() }) { Text("OK") }
+            }
+        )
+    }
+
     Scaffold(
         floatingActionButton = {
             FloatingActionButton(
@@ -199,12 +263,45 @@ fun DashboardScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    IconButton(onClick = onCalendarClick) {
-                        Icon(
-                            imageVector = Icons.Default.DateRange,
-                            contentDescription = "Browse receipts by day",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        when (driveBackupState) {
+                            DriveBackupState.Syncing -> {
+                                IconButton(onClick = {}, enabled = false) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
+                            DriveBackupState.Disconnected -> {
+                                IconButton(onClick = { viewModel.connectDriveBackup() }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_cloud_off),
+                                        contentDescription = "Connect Google Drive backup",
+                                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+                                    )
+                                }
+                            }
+                            DriveBackupState.Idle, DriveBackupState.Error -> {
+                                IconButton(onClick = { showDriveMenu = true }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_cloud_done),
+                                        contentDescription = "Google Drive backup options",
+                                        tint = if (driveBackupState == DriveBackupState.Error)
+                                            MaterialTheme.colorScheme.error
+                                        else
+                                            MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = onCalendarClick) {
+                            Icon(
+                                imageVector = Icons.Default.DateRange,
+                                contentDescription = "Browse receipts by day",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
