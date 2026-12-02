@@ -11,6 +11,8 @@ import com.example.receiptsocr.data.DataRepository
 import com.example.receiptsocr.data.backup.DriveBackupManager
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
+import com.example.receiptsocr.data.model.decodeTags
+import com.example.receiptsocr.data.model.encodeTags
 import com.example.receiptsocr.data.remote.GeminiClient
 import com.example.receiptsocr.util.PdfReceiptRenderer
 import com.example.receiptsocr.util.ReceiptImageGlue
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +48,7 @@ class ReceiptViewModel(
 
     val searchQuery = MutableStateFlow("")
     val selectedCategoryFilter = MutableStateFlow<String?>(null)
+    val selectedTagFilter = MutableStateFlow<String?>(null)
     
     val isProcessing = MutableStateFlow(false)
     val ocrError = MutableStateFlow<String?>(null)
@@ -56,21 +60,42 @@ class ReceiptViewModel(
     val allReceipts: StateFlow<List<ReceiptEntity>> = repository.receipts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Combined list of receipts filtered by search query and category
+    // Every distinct tag currently used by at least one receipt, for the filter chips.
+    val allTags: StateFlow<List<String>> = repository.receipts
+        .map { list -> list.flatMap { it.decodeTags() }.distinct().sortedBy { it.lowercase() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        // Drop an active tag filter once its last receipt is deleted or untagged.
+        viewModelScope.launch {
+            allTags.collect { tags ->
+                val selected = selectedTagFilter.value
+                if (selected != null && tags.none { it.equals(selected, ignoreCase = true) }) {
+                    selectedTagFilter.value = null
+                }
+            }
+        }
+    }
+
+    // Combined list of receipts filtered by search query, category and tag
     val receipts: StateFlow<List<ReceiptEntity>> = combine(
         repository.receipts,
         searchQuery,
-        selectedCategoryFilter
-    ) { list, query, category ->
+        selectedCategoryFilter,
+        selectedTagFilter
+    ) { list, query, category, tag ->
         list.filter { receipt ->
-            val matchesQuery = query.isEmpty() || 
+            val tags = receipt.decodeTags()
+            val matchesQuery = query.isEmpty() ||
                     (receipt.merchantName?.contains(query, ignoreCase = true) == true) ||
                     (receipt.category.contains(query, ignoreCase = true)) ||
-                    (receipt.rawText.contains(query, ignoreCase = true))
-            
+                    (receipt.rawText.contains(query, ignoreCase = true)) ||
+                    tags.any { it.contains(query, ignoreCase = true) }
+
             val matchesCategory = category == null || receipt.category == category
-            
-            matchesQuery && matchesCategory
+            val matchesTag = tag == null || tags.any { it.equals(tag, ignoreCase = true) }
+
+            matchesQuery && matchesCategory && matchesTag
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -80,6 +105,10 @@ class ReceiptViewModel(
 
     fun setCategoryFilter(category: String?) {
         selectedCategoryFilter.value = category
+    }
+
+    fun setTagFilter(tag: String?) {
+        selectedTagFilter.value = tag
     }
 
     fun clearOcrError() {
@@ -135,6 +164,23 @@ class ReceiptViewModel(
             val items = decodeItems(receipt.itemsJson)
             if (index !in items.indices) return@let receipt
             receipt.copy(itemsJson = Json.encodeToString(items.filterIndexed { i, _ -> i != index }))
+        }
+    }
+
+    /** Adds a tag to the receipt being edited; blank input and duplicates (any case) are ignored. */
+    fun addActiveReceiptTag(tag: String) {
+        val trimmed = tag.trim()
+        if (trimmed.isEmpty()) return
+        activeReceipt.value = activeReceipt.value?.let { receipt ->
+            val tags = receipt.decodeTags()
+            if (tags.any { it.equals(trimmed, ignoreCase = true) }) receipt
+            else receipt.copy(tagsJson = encodeTags(tags + trimmed))
+        }
+    }
+
+    fun removeActiveReceiptTag(tag: String) {
+        activeReceipt.value = activeReceipt.value?.let { receipt ->
+            receipt.copy(tagsJson = encodeTags(receipt.decodeTags().filterNot { it.equals(tag, ignoreCase = true) }))
         }
     }
 

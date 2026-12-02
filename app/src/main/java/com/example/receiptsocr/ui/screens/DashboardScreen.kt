@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.receiptsocr.R
 import com.example.receiptsocr.data.model.ReceiptEntity
+import com.example.receiptsocr.data.model.decodeTags
 import com.example.receiptsocr.ui.viewmodel.DriveBackupState
 import com.example.receiptsocr.ui.viewmodel.ReceiptViewModel
 import com.example.receiptsocr.util.normalizeReceiptDate
@@ -111,6 +112,8 @@ fun DashboardScreen(
     val receipts by viewModel.receipts.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedCategory by viewModel.selectedCategoryFilter.collectAsState()
+    val selectedTag by viewModel.selectedTagFilter.collectAsState()
+    val allTags by viewModel.allTags.collectAsState()
 
     // Google Drive backup: launch the OAuth consent screen when the ViewModel asks for it.
     val driveBackupState by viewModel.driveBackupState.collectAsState()
@@ -467,6 +470,36 @@ fun DashboardScreen(
                 }
             }
 
+            // Tag filter chips (only shown once at least one receipt is tagged)
+            if (allTags.isNotEmpty()) {
+                item {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            FilterChip(
+                                selected = selectedTag == null,
+                                onClick = { viewModel.setTagFilter(null) },
+                                label = { Text("All tags") },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                        items(allTags) { tag ->
+                            val isSelected = selectedTag == tag
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { viewModel.setTagFilter(if (isSelected) null else tag) },
+                                label = { Text("#$tag") },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Active month filter indicator
             selectedMonth?.let { month ->
                 item {
@@ -517,7 +550,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = if (searchQuery.isNotEmpty() || selectedCategory != null || selectedMonth != null) "No matching receipts found" else "No receipts scanned yet",
+                                text = if (searchQuery.isNotEmpty() || selectedCategory != null || selectedTag != null || selectedMonth != null) "No matching receipts found" else "No receipts scanned yet",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
@@ -525,7 +558,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (searchQuery.isNotEmpty() || selectedCategory != null || selectedMonth != null) "Try adjusting your search criteria" else "Tap the '+' button to scan your first receipt",
+                                text = if (searchQuery.isNotEmpty() || selectedCategory != null || selectedTag != null || selectedMonth != null) "Try adjusting your search criteria" else "Tap the '+' button to scan your first receipt",
                                 fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
                                 textAlign = TextAlign.Center
@@ -758,6 +791,16 @@ fun ReceiptItemRow(
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
+                    }
+                    val tags = receipt.decodeTags()
+                    if (tags.isNotEmpty()) {
+                        Text(
+                            text = tags.joinToString(" ") { "#$it" },
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

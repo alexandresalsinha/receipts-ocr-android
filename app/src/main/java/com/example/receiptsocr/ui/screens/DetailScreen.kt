@@ -46,6 +46,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -82,6 +84,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.rememberAsyncImagePainter
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
+import com.example.receiptsocr.data.model.decodeTags
 import com.example.receiptsocr.ui.viewmodel.ReceiptViewModel
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -106,6 +109,7 @@ fun DetailScreen(
     var rawTextExpanded by remember { mutableStateOf(false) }
     var showImageViewer by remember { mutableStateOf(false) }
     var showAddProductDialog by remember { mutableStateOf(false) }
+    var showAddTagDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     val receiptImageFile = receipt.imagePath
@@ -274,6 +278,60 @@ fun DetailScreen(
                         )
                     )
                 }
+            }
+
+            // Tags (free-form labels the user attaches, e.g. "work", "reimbursable")
+            val tags = remember(receipt.id, receipt.tagsJson) { receipt.decodeTags() }
+            val allTags by viewModel.allTags.collectAsState()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Tags", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                TextButton(onClick = { showAddTagDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add tag", fontSize = 13.sp)
+                }
+            }
+
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tags.forEach { tag ->
+                        InputChip(
+                            selected = false,
+                            onClick = {},
+                            label = { Text("#$tag") },
+                            shape = RoundedCornerShape(12.dp),
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove tag $tag",
+                                    modifier = Modifier
+                                        .size(InputChipDefaults.IconSize)
+                                        .clickable { viewModel.removeActiveReceiptTag(tag) }
+                                )
+                            }
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "No tags yet. Tap Add tag to label this receipt.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 24.dp)
+                )
             }
 
             // Products (detected by the model, plus any added manually)
@@ -449,6 +507,18 @@ fun DetailScreen(
         )
     }
 
+    if (showAddTagDialog) {
+        AddTagDialog(
+            suggestions = viewModel.allTags.collectAsState().value
+                .filterNot { suggestion -> receipt.decodeTags().any { it.equals(suggestion, ignoreCase = true) } },
+            onAdd = { tag ->
+                viewModel.addActiveReceiptTag(tag)
+                showAddTagDialog = false
+            },
+            onDismiss = { showAddTagDialog = false }
+        )
+    }
+
     if (showAddProductDialog) {
         AddProductDialog(
             currency = receipt.currency,
@@ -459,6 +529,69 @@ fun DetailScreen(
             onDismiss = { showAddProductDialog = false }
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddTagDialog(
+    suggestions: List<String>,
+    onAdd: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var tagInput by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Tag", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = tagInput,
+                    onValueChange = { tagInput = it },
+                    label = { Text("Tag name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+                if (suggestions.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        "Or pick an existing tag",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        suggestions.forEach { suggestion ->
+                            SuggestionChip(
+                                onClick = { onAdd(suggestion) },
+                                label = { Text("#$suggestion") },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onAdd(tagInput) },
+                enabled = tagInput.isNotBlank(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
+import com.example.receiptsocr.data.model.decodeTags
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
@@ -36,7 +37,8 @@ data class ReceiptBackupEntry(
     val category: String,
     val items: List<ReceiptItem>,
     val rawText: String,
-    val timestamp: Long
+    val timestamp: Long,
+    val tags: List<String> = emptyList()
 )
 
 @Serializable
@@ -145,7 +147,8 @@ class DriveBackupManager(context: Context) {
                 category = receipt.category,
                 items = decodeItems(receipt.itemsJson),
                 rawText = receipt.rawText,
-                timestamp = receipt.timestamp
+                timestamp = receipt.timestamp,
+                tags = receipt.decodeTags()
             )
         }
         return json.encodeToString(

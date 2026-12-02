@@ -1,7 +1,10 @@
 package com.example.receiptsocr.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 @Entity(tableName = "receipts")
@@ -16,5 +19,20 @@ data class ReceiptEntity(
     val itemsJson: String, // JSON serialized list of ReceiptItem
     val rawText: String,
     val imagePath: String?,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "[]")
+    val tagsJson: String = "[]" // JSON serialized list of user tags
 )
+
+private val tagsCodec = Json { ignoreUnknownKeys = true }
+
+/** User tags decoded from [ReceiptEntity.tagsJson]; empty on malformed content. */
+fun ReceiptEntity.decodeTags(): List<String> {
+    return try {
+        tagsCodec.decodeFromString(tagsJson)
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
+fun encodeTags(tags: List<String>): String = tagsCodec.encodeToString(tags)
