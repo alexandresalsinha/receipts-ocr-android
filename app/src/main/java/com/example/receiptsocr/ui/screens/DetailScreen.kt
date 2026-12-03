@@ -339,13 +339,21 @@ fun DetailScreen(
             }
 
             categoryPendingDelete?.let { category ->
+                val allReceipts by viewModel.allReceipts.collectAsState()
+                val affectedCount = allReceipts.count { it.category == category.name }
                 AlertDialog(
                     onDismissRequest = { categoryPendingDelete = null },
-                    title = { Text("Delete category?", fontWeight = FontWeight.Bold) },
+                    title = { Text("Are you sure?", fontWeight = FontWeight.Bold) },
                     text = {
                         Text(
-                            "\"${category.name}\" will be removed from the category list. " +
-                                "Receipts already using it keep their label."
+                            if (affectedCount > 0) {
+                                "Deleting \"${category.name}\" will also permanently delete " +
+                                    "$affectedCount receipt${if (affectedCount == 1) "" else "s"} " +
+                                    "using this category. This cannot be undone."
+                            } else {
+                                "\"${category.name}\" will be removed from the category list. " +
+                                    "No receipts are using it."
+                            }
                         )
                     },
                     confirmButton = {

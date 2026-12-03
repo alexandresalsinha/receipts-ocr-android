@@ -80,12 +80,22 @@ class ReceiptViewModel(
     }
 
     /**
-     * Deletes a user-created category. Receipts already labeled with it are left untouched,
-     * except the receipt currently being edited, which falls back to "Miscellaneous" so the
-     * selector never points at a category that no longer exists.
+     * Deletes a user-created category AND every saved receipt labeled with it (images included).
+     * The caller must confirm with the user first. A receipt still being edited falls back to
+     * "Miscellaneous" so the selector never points at a category that no longer exists.
      */
     fun deleteCategory(category: CategoryEntity) {
         viewModelScope.launch {
+            val doomed = repository.receipts.first().filter { it.category == category.name }
+            doomed.forEach { receipt ->
+                receipt.imagePath?.let { path ->
+                    val file = File(path)
+                    if (file.exists()) {
+                        file.delete()
+                    }
+                }
+                repository.deleteReceipt(receipt)
+            }
             repository.deleteCategory(category)
             if (selectedCategoryFilter.value == category.name) {
                 selectedCategoryFilter.value = null
@@ -94,6 +104,9 @@ class ReceiptViewModel(
                 if (receipt.category == category.name) {
                     activeReceipt.value = receipt.copy(category = "Miscellaneous")
                 }
+            }
+            if (doomed.isNotEmpty()) {
+                backupAllReceiptsToDrive()
             }
         }
     }
