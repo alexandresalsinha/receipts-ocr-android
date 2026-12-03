@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.receiptsocr.R
+import com.example.receiptsocr.data.model.CategoryEntity
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.decodeTags
 import com.example.receiptsocr.ui.viewmodel.DriveBackupState
@@ -100,6 +101,17 @@ val CATEGORY_COLORS = mapOf(
 
 val CATEGORIES = CATEGORY_COLORS.keys.toList()
 
+/** Swatches offered when the user creates a new category, as packed ARGB values. */
+val NEW_CATEGORY_PALETTE = listOf(
+    0xFFEF5350, 0xFFEC407A, 0xFFAB47BC, 0xFF7E57C2, 0xFF5C6BC0,
+    0xFF42A5F5, 0xFF26C6DA, 0xFF26A69A, 0xFF66BB6A, 0xFFD4E157,
+    0xFFFFCA28, 0xFFFF7043, 0xFF8D6E63, 0xFF78909C
+)
+
+/** Built-in category colors plus the user's custom categories, keyed by name. */
+fun mergedCategoryColors(custom: List<CategoryEntity>): Map<String, Color> =
+    CATEGORY_COLORS + custom.associate { it.name to Color(it.color) }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun DashboardScreen(
@@ -114,6 +126,9 @@ fun DashboardScreen(
     val selectedCategory by viewModel.selectedCategoryFilter.collectAsState()
     val selectedTag by viewModel.selectedTagFilter.collectAsState()
     val allTags by viewModel.allTags.collectAsState()
+    val customCategories by viewModel.customCategories.collectAsState()
+    val categoryColors = remember(customCategories) { mergedCategoryColors(customCategories) }
+    val categories = remember(categoryColors) { categoryColors.keys.toList() }
 
     // Google Drive backup: launch the OAuth consent screen when the ViewModel asks for it.
     val driveBackupState by viewModel.driveBackupState.collectAsState()
@@ -367,6 +382,7 @@ fun DashboardScreen(
                             DonutChart(
                                 breakdown = categoryBreakdown,
                                 total = monthTotal,
+                                categoryColors = categoryColors,
                                 modifier = Modifier.size(100.dp)
                             )
                         }
@@ -452,9 +468,9 @@ fun DashboardScreen(
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
-                    items(CATEGORIES) { category ->
+                    items(categories) { category ->
                         val isSelected = selectedCategory == category
-                        val categoryColor = CATEGORY_COLORS[category] ?: Color.Gray
+                        val categoryColor = categoryColors[category] ?: Color.Gray
                         FilterChip(
                             selected = isSelected,
                             onClick = { viewModel.setCategoryFilter(if (isSelected) null else category) },
@@ -587,7 +603,8 @@ fun DashboardScreen(
                             ReceiptItemRow(
                                 receipt = receipt,
                                 onClick = { onReceiptClick(receipt) },
-                                onDelete = { viewModel.deleteReceipt(receipt) }
+                                onDelete = { viewModel.deleteReceipt(receipt) },
+                                categoryColors = categoryColors
                             )
                         }
                     }
@@ -604,6 +621,7 @@ fun DashboardScreen(
 fun DonutChart(
     breakdown: Map<String, Double>,
     total: Double,
+    categoryColors: Map<String, Color> = CATEGORY_COLORS,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -617,7 +635,7 @@ fun DonutChart(
         if (total > 0) {
             breakdown.forEach { (category, amount) ->
                 val sweepAngle = (amount / total * 360f).toFloat()
-                val color = CATEGORY_COLORS[category] ?: Color.Gray
+                val color = categoryColors[category] ?: Color.Gray
                 
                 drawArc(
                     color = color,
@@ -732,9 +750,10 @@ fun MonthTotalCard(
 fun ReceiptItemRow(
     receipt: ReceiptEntity,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    categoryColors: Map<String, Color> = CATEGORY_COLORS
 ) {
-    val categoryColor = CATEGORY_COLORS[receipt.category] ?: Color.Gray
+    val categoryColor = categoryColors[receipt.category] ?: Color.Gray
     val formatter = DecimalFormat("€#,##0.00")
     
     Card(

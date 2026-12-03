@@ -23,7 +23,7 @@ fun MainNavigation() {
     
     // Initialize Database, Repository and ViewModel
     val database = remember { ReceiptDatabase.getDatabase(context.applicationContext) }
-    val repository = remember { DefaultDataRepository(database.receiptDao()) }
+    val repository = remember { DefaultDataRepository(database.receiptDao(), database.categoryDao()) }
     val driveBackup = remember { DriveBackupManager(context.applicationContext) }
     val receiptViewModel: ReceiptViewModel = viewModel(
         factory = ReceiptViewModelFactory(repository, driveBackup)

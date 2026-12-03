@@ -86,6 +86,8 @@ fun CalendarScreen(
     modifier: Modifier = Modifier
 ) {
     val receipts by viewModel.allReceipts.collectAsState()
+    val customCategories by viewModel.customCategories.collectAsState()
+    val categoryColors = remember(customCategories) { mergedCategoryColors(customCategories) }
     val formatter = DecimalFormat("€#,##0.00")
 
     val now = remember { Calendar.getInstance() }
@@ -290,7 +292,8 @@ fun CalendarScreen(
                         ReceiptItemRow(
                             receipt = receipt,
                             onClick = { onReceiptClick(receipt) },
-                            onDelete = { viewModel.deleteReceipt(receipt) }
+                            onDelete = { viewModel.deleteReceipt(receipt) },
+                            categoryColors = categoryColors
                         )
                     }
                 }

@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.rememberAsyncImagePainter
+import com.example.receiptsocr.data.model.CategoryEntity
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
 import com.example.receiptsocr.data.model.decodeTags
@@ -110,6 +111,7 @@ fun DetailScreen(
     var showImageViewer by remember { mutableStateOf(false) }
     var showAddProductDialog by remember { mutableStateOf(false) }
     var showAddTagDialog by remember { mutableStateOf(false) }
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     val receiptImageFile = receipt.imagePath
@@ -248,10 +250,16 @@ fun DetailScreen(
                 )
             )
 
-            // Category Selector
+            // Category Selector (built-in categories plus any the user created)
+            val customCategories by viewModel.customCategories.collectAsState()
+            val categoryColors = remember(customCategories) { mergedCategoryColors(customCategories) }
+            val categories = remember(categoryColors) { categoryColors.keys.toList() }
+            val customNames = remember(customCategories) { customCategories.map { it.name }.toSet() }
+            var categoryPendingDelete by remember { mutableStateOf<CategoryEntity?>(null) }
+
             Text("Category", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            
+
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -259,25 +267,113 @@ fun DetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CATEGORIES.forEach { category ->
+                categories.forEach { category ->
                     val isSelected = receipt.category == category
-                    val color = CATEGORY_COLORS[category] ?: Color.Gray
-                    
-                    SuggestionChip(
-                        onClick = { viewModel.updateActiveReceiptCategory(category) },
-                        label = { Text(category) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = SuggestionChipDefaults.suggestionChipColors(
-                            containerColor = if (isSelected) color.copy(alpha = 0.25f) else Color.Transparent,
-                            labelColor = if (isSelected) color else MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        border = SuggestionChipDefaults.suggestionChipBorder(
-                            enabled = true,
-                            borderColor = if (isSelected) color else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                            borderWidth = 1.dp
+                    val color = categoryColors[category] ?: Color.Gray
+
+                    if (category in customNames) {
+                        // User-created category: same look, plus a "×" to delete it.
+                        InputChip(
+                            selected = isSelected,
+                            onClick = { viewModel.updateActiveReceiptCategory(category) },
+                            label = { Text(category) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = InputChipDefaults.inputChipColors(
+                                containerColor = Color.Transparent,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = color.copy(alpha = 0.25f),
+                                selectedLabelColor = color
+                            ),
+                            border = InputChipDefaults.inputChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                selectedBorderColor = color,
+                                borderWidth = 1.dp,
+                                selectedBorderWidth = 1.dp
+                            ),
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Delete category $category",
+                                    modifier = Modifier
+                                        .size(InputChipDefaults.IconSize)
+                                        .clickable {
+                                            categoryPendingDelete =
+                                                customCategories.firstOrNull { it.name == category }
+                                        }
+                                )
+                            }
                         )
-                    )
+                    } else {
+                        SuggestionChip(
+                            onClick = { viewModel.updateActiveReceiptCategory(category) },
+                            label = { Text(category) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = SuggestionChipDefaults.suggestionChipColors(
+                                containerColor = if (isSelected) color.copy(alpha = 0.25f) else Color.Transparent,
+                                labelColor = if (isSelected) color else MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            border = SuggestionChipDefaults.suggestionChipBorder(
+                                enabled = true,
+                                borderColor = if (isSelected) color else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                borderWidth = 1.dp
+                            )
+                        )
+                    }
                 }
+                SuggestionChip(
+                    onClick = { showAddCategoryDialog = true },
+                    label = { Text("+ New") },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = SuggestionChipDefaults.suggestionChipColors(
+                        containerColor = Color.Transparent,
+                        labelColor = MaterialTheme.colorScheme.primary
+                    ),
+                    border = SuggestionChipDefaults.suggestionChipBorder(
+                        enabled = true,
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                        borderWidth = 1.dp
+                    )
+                )
+            }
+
+            categoryPendingDelete?.let { category ->
+                AlertDialog(
+                    onDismissRequest = { categoryPendingDelete = null },
+                    title = { Text("Delete category?", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text(
+                            "\"${category.name}\" will be removed from the category list. " +
+                                "Receipts already using it keep their label."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            viewModel.deleteCategory(category)
+                            categoryPendingDelete = null
+                        }) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { categoryPendingDelete = null }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
+            if (showAddCategoryDialog) {
+                AddCategoryDialog(
+                    existingNames = categories,
+                    onAdd = { name, color ->
+                        viewModel.addCategory(name, color, builtInNames = CATEGORIES)
+                        viewModel.updateActiveReceiptCategory(name)
+                        showAddCategoryDialog = false
+                    },
+                    onDismiss = { showAddCategoryDialog = false }
+                )
             }
 
             // Tags (free-form labels the user attaches, e.g. "work", "reimbursable")
@@ -529,6 +625,79 @@ fun DetailScreen(
             onDismiss = { showAddProductDialog = false }
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddCategoryDialog(
+    existingNames: List<String>,
+    onAdd: (name: String, color: Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var selectedColor by remember { mutableStateOf(NEW_CATEGORY_PALETTE.first()) }
+
+    val trimmed = name.trim()
+    val isDuplicate = existingNames.any { it.equals(trimmed, ignoreCase = true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New Category", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Category name") },
+                    isError = isDuplicate,
+                    supportingText = if (isDuplicate) {
+                        { Text("A category with this name already exists") }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Color", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NEW_CATEGORY_PALETTE.forEach { colorValue ->
+                        val isSelected = colorValue == selectedColor
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(colorValue))
+                                .border(
+                                    width = if (isSelected) 3.dp else 0.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                    shape = CircleShape
+                                )
+                                .clickable { selectedColor = colorValue }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onAdd(trimmed, selectedColor) },
+                enabled = trimmed.isNotEmpty() && !isDuplicate,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

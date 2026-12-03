@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.receiptsocr.data.DataRepository
 import com.example.receiptsocr.data.backup.DriveBackupManager
+import com.example.receiptsocr.data.model.CategoryEntity
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
 import com.example.receiptsocr.data.model.decodeTags
@@ -59,6 +60,43 @@ class ReceiptViewModel(
     // Unfiltered list of all receipts (used by the calendar day view)
     val allReceipts: StateFlow<List<ReceiptEntity>> = repository.receipts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // User-created categories, shown alongside the built-in ones everywhere categories appear.
+    val customCategories: StateFlow<List<CategoryEntity>> = repository.customCategories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Creates a new category. Blank names and names colliding (any case) with an existing
+     * custom or built-in category are ignored. [color] is a packed ARGB value (0xFFRRGGBB).
+     */
+    fun addCategory(name: String, color: Long, builtInNames: List<String>) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val existing = repository.customCategories.first().map { it.name } + builtInNames
+            if (existing.any { it.equals(trimmed, ignoreCase = true) }) return@launch
+            repository.insertCategory(CategoryEntity(name = trimmed, color = color))
+        }
+    }
+
+    /**
+     * Deletes a user-created category. Receipts already labeled with it are left untouched,
+     * except the receipt currently being edited, which falls back to "Miscellaneous" so the
+     * selector never points at a category that no longer exists.
+     */
+    fun deleteCategory(category: CategoryEntity) {
+        viewModelScope.launch {
+            repository.deleteCategory(category)
+            if (selectedCategoryFilter.value == category.name) {
+                selectedCategoryFilter.value = null
+            }
+            activeReceipt.value?.let { receipt ->
+                if (receipt.category == category.name) {
+                    activeReceipt.value = receipt.copy(category = "Miscellaneous")
+                }
+            }
+        }
+    }
 
     // Every distinct tag currently used by at least one receipt, for the filter chips.
     val allTags: StateFlow<List<String>> = repository.receipts
