@@ -12,12 +12,14 @@ import com.example.receiptsocr.data.backup.DriveBackupManager
 import com.example.receiptsocr.data.model.CategoryEntity
 import com.example.receiptsocr.data.model.ReceiptEntity
 import com.example.receiptsocr.data.model.ReceiptItem
+import com.example.receiptsocr.data.model.decodeItems
 import com.example.receiptsocr.data.model.decodeTags
 import com.example.receiptsocr.data.model.encodeTags
 import com.example.receiptsocr.data.remote.GeminiClient
 import com.example.receiptsocr.util.PdfReceiptRenderer
 import com.example.receiptsocr.util.ReceiptImageGlue
 import com.example.receiptsocr.util.normalizeReceiptDate
+import com.example.receiptsocr.util.stripAccents
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.Dispatchers
@@ -44,8 +46,6 @@ class ReceiptViewModel(
     private val repository: DataRepository,
     private val driveBackup: DriveBackupManager? = null
 ) : ViewModel() {
-
-    private val itemsJsonCodec = Json { ignoreUnknownKeys = true }
 
     val searchQuery = MutableStateFlow("")
     val selectedCategoryFilter = MutableStateFlow<String?>(null)
@@ -135,13 +135,16 @@ class ReceiptViewModel(
         selectedCategoryFilter,
         selectedTagFilter
     ) { list, query, category, tag ->
+        // Accent-insensitive matching: "café" and "cafe" find each other.
+        val normQuery = stripAccents(query)
         list.filter { receipt ->
             val tags = receipt.decodeTags()
-            val matchesQuery = query.isEmpty() ||
-                    (receipt.merchantName?.contains(query, ignoreCase = true) == true) ||
-                    (receipt.category.contains(query, ignoreCase = true)) ||
-                    (receipt.rawText.contains(query, ignoreCase = true)) ||
-                    tags.any { it.contains(query, ignoreCase = true) }
+            val matchesQuery = normQuery.isEmpty() ||
+                    (receipt.merchantName?.let { stripAccents(it).contains(normQuery, ignoreCase = true) } == true) ||
+                    stripAccents(receipt.category).contains(normQuery, ignoreCase = true) ||
+                    stripAccents(receipt.rawText).contains(normQuery, ignoreCase = true) ||
+                    tags.any { stripAccents(it).contains(normQuery, ignoreCase = true) } ||
+                    receipt.decodeItems().any { stripAccents(it.name).contains(normQuery, ignoreCase = true) }
 
             val matchesCategory = category == null || receipt.category == category
             val matchesTag = tag == null || tags.any { it.equals(tag, ignoreCase = true) }
@@ -206,13 +209,13 @@ class ReceiptViewModel(
 
     fun addActiveReceiptItem(item: ReceiptItem) {
         activeReceipt.value = activeReceipt.value?.let { receipt ->
-            receipt.copy(itemsJson = Json.encodeToString(decodeItems(receipt.itemsJson) + item))
+            receipt.copy(itemsJson = Json.encodeToString(receipt.decodeItems() + item))
         }
     }
 
     fun removeActiveReceiptItem(index: Int) {
         activeReceipt.value = activeReceipt.value?.let { receipt ->
-            val items = decodeItems(receipt.itemsJson)
+            val items = receipt.decodeItems()
             if (index !in items.indices) return@let receipt
             receipt.copy(itemsJson = Json.encodeToString(items.filterIndexed { i, _ -> i != index }))
         }
@@ -232,14 +235,6 @@ class ReceiptViewModel(
     fun removeActiveReceiptTag(tag: String) {
         activeReceipt.value = activeReceipt.value?.let { receipt ->
             receipt.copy(tagsJson = encodeTags(receipt.decodeTags().filterNot { it.equals(tag, ignoreCase = true) }))
-        }
-    }
-
-    private fun decodeItems(itemsJson: String): List<ReceiptItem> {
-        return try {
-            itemsJsonCodec.decodeFromString(itemsJson)
-        } catch (e: Exception) {
-            emptyList()
         }
     }
 

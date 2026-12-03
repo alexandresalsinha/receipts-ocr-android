@@ -74,10 +74,12 @@ import androidx.compose.ui.unit.sp
 import com.example.receiptsocr.R
 import com.example.receiptsocr.data.model.CategoryEntity
 import com.example.receiptsocr.data.model.ReceiptEntity
+import com.example.receiptsocr.data.model.decodeItems
 import com.example.receiptsocr.data.model.decodeTags
 import com.example.receiptsocr.ui.viewmodel.DriveBackupState
 import com.example.receiptsocr.ui.viewmodel.ReceiptViewModel
 import com.example.receiptsocr.util.normalizeReceiptDate
+import com.example.receiptsocr.util.stripAccents
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -178,6 +180,19 @@ fun DashboardScreen(
         val month = selectedMonth
         if (month == null) receipts
         else receipts.filter { monthKeyOf(normalizeReceiptDate(it.date)) == month }
+    }
+
+    // Sum of the prices of line items whose name matches the search query, accent- and
+    // case-insensitively ("café" also totals "cafe"), across the receipts currently shown —
+    // so it narrows with the month tapped in Monthly Totals and the category/tag filters.
+    val matchingItemsTotal = remember(displayedReceipts, searchQuery) {
+        val normQuery = stripAccents(searchQuery.trim())
+        if (normQuery.isEmpty()) 0.0
+        else displayedReceipts.sumOf { receipt ->
+            receipt.decodeItems()
+                .filter { stripAccents(it.name).contains(normQuery, ignoreCase = true) }
+                .sumOf { it.price }
+        }
     }
 
     // Group receipts by day, day-groups ordered newest date first; receipts within a day
@@ -369,6 +384,21 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
+                            if (searchQuery.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "\"${searchQuery.trim()}\" items",
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = formatter.format(matchingItemsTotal),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "${receipts.size} Receipts scanned",

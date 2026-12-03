@@ -24,15 +24,24 @@ data class ReceiptEntity(
     val tagsJson: String = "[]" // JSON serialized list of user tags
 )
 
-private val tagsCodec = Json { ignoreUnknownKeys = true }
+private val jsonCodec = Json { ignoreUnknownKeys = true }
 
 /** User tags decoded from [ReceiptEntity.tagsJson]; empty on malformed content. */
 fun ReceiptEntity.decodeTags(): List<String> {
     return try {
-        tagsCodec.decodeFromString(tagsJson)
+        jsonCodec.decodeFromString(tagsJson)
     } catch (e: Exception) {
         emptyList()
     }
 }
 
-fun encodeTags(tags: List<String>): String = tagsCodec.encodeToString(tags)
+fun encodeTags(tags: List<String>): String = jsonCodec.encodeToString(tags)
+
+/** Line items decoded from [ReceiptEntity.itemsJson]; empty on malformed content. */
+fun ReceiptEntity.decodeItems(): List<ReceiptItem> {
+    return try {
+        jsonCodec.decodeFromString(itemsJson)
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
